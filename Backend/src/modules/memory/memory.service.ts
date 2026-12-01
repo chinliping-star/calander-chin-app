@@ -93,6 +93,9 @@ export class MemoryService {
     if (meetup.date > lastStartedDate()) {
       throw new ForbiddenException('Photos can be added once the meetup day arrives');
     }
+    if (meetup.participants.length < 2) {
+      throw new ForbiddenException('Memories are only for meetups with friends');
+    }
 
     // Each participant may add up to 5 photos to a memory.
     const myPhotoCount = (meetup.memory_photos as unknown as Array<{ added_by: Types.ObjectId }>)
@@ -215,6 +218,8 @@ export class MemoryService {
         status: 'accepted',
         // A memory only exists once the meetup has happened.
         date: { $lte: lastStartedDate() },
+        // ...and only for meetups with friends: solo events (no one invited) are skipped.
+        'participants.1': { $exists: true },
       })
       .populate('proposer_id', 'username display_name avatar_url')
       .populate('owner_id',    'username display_name avatar_url')

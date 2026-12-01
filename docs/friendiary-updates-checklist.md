@@ -130,6 +130,7 @@ Source: Chin's "13/10/2026 updates" doc. Item 8 (Android app) skipped on request
 Source: Chin's list from the 5 Nov meeting (19 items).
 
 - [x] **#1 Memories only after the meetup happened** — done 2026-11-15 (QA round 2).
+  2026-12-01: Chin asked again — solo events (no one invited) no longer show in Memories, and photos can't be added to them. File: `memory.service.ts`
 - [x] **#2 / #3 Message Wall on a profile** (M) — each profile now has a Message Wall card (Overview tab, right side): the owner's messages + their friends' messages. Only the owner and the owner's friends can see it. A friend's message on it shows on the owner's own wall too.
   New API: `GET /shoutbox/wall/:userId`. Files: `shoutbox.service.ts`, `Shoutbox.tsx`, `ProfilePage.tsx`
 - [x] **#4 Event colour seen by friends** (S) — the colour the creator picks now shows on every friend's calendar. A friend can still pick their own colour, which wins for them only.
