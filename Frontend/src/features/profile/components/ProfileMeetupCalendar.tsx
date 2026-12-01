@@ -277,6 +277,7 @@ export function ProfileMeetupCalendar({ meetups, friendId }: { meetups: ProfileM
       id: m._id,
       label: m.title,
       status: m.status === 'pending' ? 'pending' : 'accepted',
+      myColor: m.my_color ?? undefined,
     };
     (byDate[m.date] ??= []).push(chip);
   }

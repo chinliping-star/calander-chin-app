@@ -134,6 +134,7 @@ Source: Chin's list from the 5 Nov meeting (19 items).
 - [x] **#2 / #3 Message Wall on a profile** (M) — each profile now has a Message Wall card (Overview tab, right side): the owner's messages + their friends' messages. Only the owner and the owner's friends can see it. A friend's message on it shows on the owner's own wall too.
   New API: `GET /shoutbox/wall/:userId`. Files: `shoutbox.service.ts`, `Shoutbox.tsx`, `ProfilePage.tsx`
 - [x] **#4 Event colour seen by friends** (S) — the colour the creator picks now shows on every friend's calendar. A friend can still pick their own colour, which wins for them only.
+  2026-12-01: the calendar on a profile page (`/users/:username/profile-data`) now uses the same colour too — it was missed before.
   `GET /meetups` and `GET /calendar/:username` send `my_color` (own pick, else creator's) and `own_color`. Files: `chip-colors.ts`, `meetups.service.ts`, `calendar.service.ts`, `CalendarGrid.tsx`
 - [x] **#5 Bio overflow** — done 2026-11-05.
 - [x] **#6 Chat buttons** — non-working attach/file/mic buttons removed 2026-11-15 (not built).

@@ -218,6 +218,7 @@ function EventColorPicker({ meetupId, current }: { meetupId: string; current?: s
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['meetups'] });
       void qc.invalidateQueries({ queryKey: ['calendar'] });
+      void qc.invalidateQueries({ queryKey: ['profile-data'] });
     },
   });
   const ring = '0 0 0 2px var(--bg), 0 0 0 4px var(--text-h)';
