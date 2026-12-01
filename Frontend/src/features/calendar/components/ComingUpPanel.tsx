@@ -68,12 +68,12 @@ export function ComingUpPanel() {
 
   return (
     <aside
-      className="flex w-full shrink-0 flex-col gap-4 lg:w-72"
+      className="contents w-full shrink-0 flex-col gap-4 lg:flex lg:w-72"
       aria-label="Upcoming events and meetup requests"
     >
       {/* Coming Up card */}
       <section
-        className="rounded-2xl p-5"
+        className="order-3 rounded-2xl p-5 lg:order-none"
         style={CARD_STYLE}
         aria-labelledby="coming-up-heading"
       >
@@ -118,9 +118,9 @@ export function ComingUpPanel() {
         )}
       </section>
 
-      {/* Requests card */}
+      {/* Requests card — first on the page on mobile */}
       <section
-        className="rounded-2xl p-5"
+        className="order-first rounded-2xl p-5 lg:order-none"
         style={CARD_STYLE}
         aria-labelledby="requests-heading"
       >
@@ -210,7 +210,7 @@ export function ComingUpPanel() {
       <button
         type="button"
         onClick={() => navigate('/meetups/new')}
-        className="flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-semibold text-white transition-all hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2"
+        className="order-3 flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-semibold text-white transition-all hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 lg:order-none"
         style={{ backgroundColor: 'var(--color-primary)' }}
         aria-label="Create a new meetup"
       >

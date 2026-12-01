@@ -9,7 +9,7 @@ export function CalendarPage() {
       {/*
         Three-column layout:
           [Left sidebar 240px] [Calendar flex-1] [Right panel 288px]
-        On narrow viewports: stacks vertically.
+        On narrow viewports: stacks vertically, with Requests first (see ComingUpPanel).
       */}
       <div className="flex flex-col gap-6 lg:flex-row lg:items-stretch lg:gap-5">
         {/* Left sidebar */}
@@ -30,7 +30,8 @@ export function CalendarPage() {
         </div>
 
         {/* Right panel */}
-        <div className="order-3 lg:w-72 lg:shrink-0">
+        {/* contents on mobile so the panel's cards join this column and Requests can sit on top */}
+        <div className="contents lg:order-3 lg:block lg:w-72 lg:shrink-0">
           <ComingUpPanel />
         </div>
       </div>

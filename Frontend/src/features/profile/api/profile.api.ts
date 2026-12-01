@@ -18,6 +18,8 @@ export interface ProfileMeetup {
   description?: string;
   /** Who planned the meetup — edit/delete are offered when this is the viewer. */
   proposer_id?: string | null;
+  /** Chip colour: the viewer's own pick, else the creator's. */
+  my_color?: string | null;
   with: {
     username: string;
     display_name: string;
