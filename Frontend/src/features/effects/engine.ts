@@ -715,9 +715,11 @@ function thunderScene(o: Opts): Scene {
 //
 // The art is one image (public/effects/dragon.webp, head on the right). It is
 // cut into thin vertical strips and each strip is laid along the flight path,
-// so the body bends and ripples like a serpent instead of sliding as a flat
-// picture. Roams between random waypoints; if the pointer comes close it flees
-// off the nearest edge, waits, then sneaks back from the farthest side.
+// so the body ripples like a serpent instead of sliding as a flat picture.
+// It only ever crosses the screen: in from one side, straight across with a
+// gentle rise and fall, fully out the other side, a pause, then back the other
+// way. It never turns or rolls on screen (a flat painting cannot turn without
+// looking wrong). If the pointer comes close it speeds up and dashes off.
 // Occasionally breathes a soft golden puff.
 
 interface Fire { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; }
@@ -740,49 +742,30 @@ function getDragonImg(): HTMLImageElement {
 function dragonScene(o: Opts): Scene {
   let w = 0, h = 0, scale = 1;
   let x = -200, y = 200, vx = 0, vy = 0;
-  let tx = 0, ty = 0;
-  let mode: 'roam' | 'flee' | 'away' = 'away';
-  let awayFor = 0.6, breathIn = rand(9, 14), breathing = 0;
+  let dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1; // 1 = flying right, -1 = left
+  let baseY = 200, phase = 0;
+  let mode: 'pass' | 'away' = 'away';
+  let awayFor = 0.6, breathIn = rand(4, 8), breathing = 0;
+  let dash = 0; // > 0 while startled by the pointer
   let trail: Path = [];
   let fire: Fire[] = [];
-  let flipY = 1; // eases between 1 and -1 so the dragon rolls over instead of flying upside down
   const img = getDragonImg();
   const fireGlow = glowSprite([[0, 'rgba(255,252,235,1)'], [0.3, 'rgba(245,215,140,0.75)'], [0.65, 'rgba(214,160,70,0.3)'], [1, 'rgba(180,120,40,0)']]);
 
-  const margin = () => 120 * scale;
   const bodyLen = () => DRAGON_LEN * scale;
-  function newWaypoint() {
-    tx = rand(margin(), w - margin());
-    ty = rand(margin() + topInset(), h - margin());
-  }
 
+  /** Start a new crossing from just off one side, heading to the other. */
   function enter() {
-    // Come back from the edge farthest from the pointer.
-    const p = o.pointer;
-    const px = p.active ? p.x : w / 2, py = p.active ? p.y : h / 2;
-    const off = bodyLen() * 0.3;
-    const edges = [
-      { x: -off, y: rand(h * 0.2, h * 0.8), d: px },
-      { x: w + off, y: rand(h * 0.2, h * 0.8), d: w - px },
-      { x: rand(w * 0.2, w * 0.8), y: h + off, d: h - py },
-    ];
-    const e = edges.reduce((a, b) => (b.d > a.d ? b : a));
-    x = e.x; y = e.y; vx = 0; vy = 0;
+    dir = dir === 1 ? -1 : 1;
+    const m = 90 * scale;
+    baseY = rand(topInset() + m, Math.max(topInset() + m + 1, h - m));
+    phase = rand(0, TAU);
+    x = dir === 1 ? -20 * scale : w + 20 * scale;
+    y = baseY;
+    vx = dir; vy = 0;
     trail = [[x, y]];
-    newWaypoint();
-    // Face the first waypoint straight away, so there is no roll on entry.
-    flipY = tx < x ? -1 : 1;
-    mode = 'roam';
-  }
-
-  function fleeFrom(px: number, py: number) {
-    mode = 'flee';
-    const dx = x - px, dy = y - py;
-    const len = Math.hypot(dx, dy) || 1;
-    tx = x + (dx / len) * Math.max(w, h);
-    ty = y + (dy / len) * Math.max(w, h);
-    breathing = 0;
-    o.emit('dragon');
+    dash = 0;
+    mode = 'pass';
   }
 
   /** Point `d` px back along the trail from the head, plus the path direction there. */
@@ -827,7 +810,7 @@ function dragonScene(o: Opts): Scene {
       ctx.setTransform(base);
       ctx.translate(px - Math.sin(a) * wave, py + Math.cos(a) * wave);
       ctx.rotate(a);
-      ctx.scale(1, Math.sign(flipY) * Math.max(0.45, Math.abs(flipY))); // never squashed flat mid-roll
+      ctx.scale(1, dir); // flying left: mirror so it stays upright
       // +0.8px overlap hides seams between strips on bends.
       ctx.drawImage(img, i * sw, 0, sw + 1, ih, -dw / 2 - 0.4, -H / 2, dw + 0.8, H);
     }
@@ -838,11 +821,9 @@ function dragonScene(o: Opts): Scene {
     resize(nw, nh) {
       w = nw; h = nh;
       scale = clamp(Math.min(w, h) / 900, 0.55, 1.05);
-      if (mode !== 'away') newWaypoint();
     },
     step(ctx, dt, t) {
       const p = o.pointer;
-      const speed = (mode === 'flee' ? 460 : o.reducedMotion ? 60 : 110) * scale;
 
       if (mode === 'away') {
         awayFor -= dt;
@@ -850,22 +831,21 @@ function dragonScene(o: Opts): Scene {
         else return drawFire(ctx, dt);
       }
 
-      // Steering towards the target, with a slow serpentine side-to-side wiggle.
-      const dx = tx - x, dy = ty - y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const steer = mode === 'flee' ? 5 : 1.1;
-      vx += ((dx / dist) * speed - vx) * steer * dt;
-      vy += ((dy / dist) * speed - vy) * steer * dt;
-      const sp = Math.hypot(vx, vy) || 1;
-      const wig = o.reducedMotion ? 0 : Math.sin(t * 1.8) * 40 * scale;
-      x += (vx + (-vy / sp) * wig) * dt;
-      y += (vy + (vx / sp) * wig) * dt;
+      // Straight across, with a slow rise and fall; a dash when startled.
+      dash = Math.max(0, dash - dt);
+      const speed = (o.reducedMotion ? 70 : 125) * scale * (dash > 0 ? 3.2 : 1);
+      const px0 = x, py0 = y;
+      x += dir * speed * dt;
+      const bob = o.reducedMotion ? 0 : Math.sin(t * 0.7 + phase) * 38 * scale + Math.sin(t * 1.9 + phase) * 8 * scale;
+      y = baseY + bob;
+      vx = (x - px0) / (dt || 1); vy = (y - py0) / (dt || 1);
 
-      if (mode === 'roam' && dist < 80 * scale) newWaypoint();
-      const out = bodyLen() + 60;
-      if (mode === 'flee' && (x < -out || x > w + out || y < -out || y > h + out)) {
+      // Gone once the tail has fully left the screen; wait, then cross back.
+      const L = bodyLen();
+      if ((dir === 1 && x - L > w + 40) || (dir === -1 && x + L < -40)) {
         mode = 'away';
-        awayFor = rand(1.4, 2.6);
+        awayFor = rand(3, 7);
+        breathing = 0;
         return drawFire(ctx, dt);
       }
 
@@ -875,29 +855,23 @@ function dragonScene(o: Opts): Scene {
         trail.push([x, y]);
         if (trail.length > TRAIL_MAX) trail.shift();
       }
-
       const heading = Math.atan2(vy, vx);
-      // Roll over when the flight direction swaps left/right. The dead zone stops
-      // flicker while flying straight up or down.
-      const c = Math.cos(heading);
-      const wantFlip = c < -0.25 ? -1 : c > 0.25 ? 1 : Math.sign(flipY) || 1;
-      flipY += (wantFlip - flipY) * Math.min(1, dt * 6);
 
-      // Flee if the pointer gets close to the head or front half of the body.
-      if (mode === 'roam' && p.active) {
+      // Startled if the pointer gets close to the head or front half: dash on, same direction.
+      if (dash === 0 && p.active) {
         const near = 150 * scale;
         let hit = Math.hypot(p.x - x, p.y - y) < near;
-        for (let d = 40 * scale; !hit && d < bodyLen() * 0.5; d += 40 * scale) {
+        for (let d = 40 * scale; !hit && d < L * 0.5; d += 40 * scale) {
           const [bx, by] = along(d);
           hit = Math.hypot(p.x - bx, p.y - by) < near * 0.6;
         }
-        if (hit) fleeFrom(p.x, p.y);
+        if (hit) { dash = 2.5; breathing = 0; o.emit('dragon'); }
       }
 
-      // Golden breath now and then while roaming.
-      if (mode === 'roam' && !o.reducedMotion) {
+      // Golden breath now and then while calmly crossing.
+      if (dash === 0 && !o.reducedMotion) {
         breathIn -= dt;
-        if (breathIn <= 0) { breathing = 0.8; breathIn = rand(12, 20); }
+        if (breathIn <= 0) { breathing = 0.8; breathIn = rand(8, 14); }
       }
       if (breathing > 0) {
         breathing -= dt;
