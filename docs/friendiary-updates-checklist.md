@@ -156,3 +156,7 @@ Source: Chin's list from the 5 Nov meeting (19 items).
   - "Confirmed" section never showed: locking a slot sets `is_proposal = false`, so they were filtered out. Now found by `locked_slot_id` (upcoming only).
   - Invites badge counted meetups I sent and ones I already answered. Now matches the Invites list.
   File: `Frontend/src/features/meetup/proposals.ts`
+
+## Part E — Requests after 5 Nov
+
+- [x] **Cancel an accepted meetup** (2026-12-02) — an invitee who already accepted can press "Can't make it — cancel" in the meetup popup (upcoming meetups only, with a confirm). The host gets a notification "<name> can't make it anymore" (new type `meetup_cancelled`). Uses the existing `PATCH /meetups/:id/decline`. If nobody else accepted, the meetup goes back to pending/declined, same rule as before.

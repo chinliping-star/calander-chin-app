@@ -435,17 +435,19 @@ export class MeetupsService {
     meetup: MeetupDocument,
     userObjId: Types.ObjectId,
     status: 'accepted' | 'declined',
-  ): void {
+  ): 'pending' | 'accepted' | 'declined' {
     const resp = meetup.responses.find(
       r => r.user_id.toString() === userObjId.toString(),
     );
     if (!resp) {
       throw new ForbiddenException('You were not invited to this meetup');
     }
+    const before = resp.status as 'pending' | 'accepted' | 'declined';
     resp.status = status;
     meetup.markModified('responses');
 
     this.recomputeStatus(meetup);
+    return before;
   }
 
   /**
@@ -501,15 +503,22 @@ export class MeetupsService {
     if (!meetup) throw new NotFoundException('Meetup not found');
 
     const userObjId = await this.resolveMongoId(clerkId);
-    this.setResponse(meetup, userObjId, 'declined');
+    const before = this.setResponse(meetup, userObjId, 'declined');
     await meetup.save();
+
+    // Declining after accepting = cancelling: tell the host by name.
+    let title = 'Your meetup was declined';
+    if (before === 'accepted') {
+      const who = await this.userModel.findById(userObjId).select('display_name username').lean().exec();
+      title = `${who?.display_name || who?.username || 'A friend'} can't make it anymore`;
+    }
 
     // Only the proposer is notified — never the other invitees.
     this.notifSvc.create({
       userId:  meetup.proposer_id as Types.ObjectId,
       actorId: userObjId,
-      type:    'meetup_declined',
-      title:   `Your meetup was declined`,
+      type:    before === 'accepted' ? 'meetup_cancelled' : 'meetup_declined',
+      title,
       body:    meetup.title,
       refId:   meetup._id as Types.ObjectId,
       refModel: 'Meetup',

@@ -86,6 +86,7 @@ interface MeetupItem {
   participantIds: string[];                             // extra invitee ids (excludes proposer, includes owner)
   color: string;                                        // proposer's theme colour
   myColor?: string;                                     // colour picked by the host
+  myResponse?: 'pending' | 'accepted' | 'declined';     // the viewer's own RSVP (none if host)
 }
 
 interface MeetupDetailInfo {
@@ -148,7 +149,7 @@ function buildOverrides(days: ApiCalendarDay[], meetups: ApiMeetup[]): Record<st
   return map;
 }
 
-function buildMeetupList(meetups: ApiMeetup[], timeFormat: '12h' | '24h'): MeetupItem[] {
+function buildMeetupList(meetups: ApiMeetup[], timeFormat: '12h' | '24h', myId = ''): MeetupItem[] {
   const nameOf = (u?: { display_name?: string; username?: string }) =>
     u?.display_name || u?.username || 'Unknown';
 
@@ -183,6 +184,7 @@ function buildMeetupList(meetups: ApiMeetup[], timeFormat: '12h' | '24h'): Meetu
           .filter(id => id !== proposerId),
         color: themeColor(m.proposer_id?.theme),
         myColor: m.my_color ?? undefined,
+        myResponse: myId ? respMap.get(myId) : undefined,
       };
     })
     // Sort by date ascending so the list is chronological, not random
@@ -311,6 +313,24 @@ function MeetupDetailModal({
     if (!meetup) return;
     if (window.confirm('Delete this meetup? This cannot be undone.')) {
       deleteMutation.mutate(meetup.id);
+    }
+  }
+
+  // Invitee who already said yes can back out of an upcoming meetup; the host is notified.
+  const canBackOut = !!meetup && !canDelete && meetup.myResponse === 'accepted' && meetup.date >= todayStr;
+  const backOutMutation = useMutation({
+    mutationFn: (id: string) => meetupsApi.declineMeetup(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['calendar'] });
+      qc.invalidateQueries({ queryKey: ['meetups'] });
+      qc.invalidateQueries({ queryKey: ['profile-data'] });
+      onClose();
+    },
+  });
+  function handleBackOut() {
+    if (!meetup) return;
+    if (window.confirm(`Cancel your spot at "${meetup.label}"? ${meetup.arrangedBy} will be told you can't make it.`)) {
+      backOutMutation.mutate(meetup.id);
     }
   }
 
@@ -590,6 +610,25 @@ function MeetupDetailModal({
               <Trash2 size={15} />
               {deleteMutation.isPending ? 'Deleting…' : 'Delete'}
             </button>
+          </div>
+        )}
+
+        {/* Invitee: back out of a meetup they accepted */}
+        {!editing && canBackOut && (
+          <div className="flex flex-col gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={handleBackOut}
+              disabled={backOutMutation.isPending}
+              className="flex w-full items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 disabled:opacity-60"
+              style={{ background: 'rgba(239,68,68,0.10)', color: '#dc2626', border: '1px solid rgba(239,68,68,0.3)' }}
+            >
+              <X size={15} />
+              {backOutMutation.isPending ? 'Cancelling…' : "Can't make it — cancel"}
+            </button>
+            {backOutMutation.isError && (
+              <p role="alert" className="text-[11px]" style={{ color: '#dc2626' }}>Could not cancel. Try again.</p>
+            )}
           </div>
         )}
       </div>
@@ -1240,7 +1279,7 @@ export function CalendarGrid({ isOwn = true }: { isOwn?: boolean }) {
     staleTime: 60_000,
   });
 
-  const meetupList = (data ? buildMeetupList(visibleMeetups, timeFormat) : []).map(m => ({
+  const meetupList = (data ? buildMeetupList(visibleMeetups, timeFormat, myId) : []).map(m => ({
     ...m,
     attendance: attendanceMap.get(m.id) as MeetupItem['attendance'],
   }));
@@ -1250,7 +1289,7 @@ export function CalendarGrid({ isOwn = true }: { isOwn?: boolean }) {
   });
   // Only the viewed month's meetups feed the list — older months stay visible
   // on the calendar grid but drop out of the list automatically.
-  const allMeetupList = buildMeetupList(visibleAll, timeFormat)
+  const allMeetupList = buildMeetupList(visibleAll, timeFormat, myId)
     .filter(m => m.date.startsWith(monthStr))
     .map(m => ({
       ...m,
