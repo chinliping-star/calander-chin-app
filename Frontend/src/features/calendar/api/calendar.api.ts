@@ -42,10 +42,8 @@ export interface ApiMeetup {
   memory_uploaders?: string[];
   /** Memory album only: true if the current user archived this memory. */
   archived?: boolean;
-  /** Chip colour shown to the viewer: their own pick, else the creator's. */
+  /** Meetup colour picked by the host (creator); everyone sees it. */
   my_color?: string | null;
-  /** The viewer's own pick only (null = using the creator's colour). */
-  own_color?: string | null;
   created_at: string;
 }
 

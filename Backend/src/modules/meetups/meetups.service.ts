@@ -7,7 +7,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Meetup, MeetupDocument } from './schemas/meetup.schema';
-import { chipColors } from './chip-colors';
+import { hostColor } from './chip-colors';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { CalendarDay, CalendarDayDocument } from '../calendar/schemas/calendar-day.schema';
 import { CreateMeetupDto } from './dto/create-meetup.dto';
@@ -386,26 +386,22 @@ export class MeetupsService {
       .populate('responses.user_id', 'username display_name avatar_url theme')
       .sort({ date: 1, time: 1 })
       .exec();
-    // Each person gets their own chip colour, falling back to the creator's.
-    const uid = userObjId.toString();
+    // Everyone sees the colour the host picked.
     return docs.map((d) => {
-      const creatorId = String(d.populated('proposer_id') ?? d.proposer_id);
+      const hostId = String(d.populated('proposer_id') ?? d.proposer_id);
       const { event_colors, ...rest } = d.toObject();
-      return { ...rest, ...chipColors(event_colors, uid, creatorId) };
+      return { ...rest, my_color: hostColor(event_colors, hostId) };
     });
   }
 
-  /** Set (or clear with null) the viewer's personal colour for this meetup. */
+  /** Set (or clear with null) the meetup's colour. Only the host (creator) may; everyone sees it. */
   async setColor(meetupId: string, clerkId: string, color: string | null): Promise<{ my_color: string | null }> {
     const userObjId = await this.resolveMongoId(clerkId);
-    const meetup = await this.meetupModel
-      .findOne({
-        _id: meetupId,
-        $or: [{ proposer_id: userObjId }, { owner_id: userObjId }, { participants: userObjId }],
-      })
-      .select('_id')
-      .exec();
+    const meetup = await this.meetupModel.findById(meetupId).select('_id proposer_id').exec();
     if (!meetup) throw new NotFoundException('Meetup not found');
+    if (meetup.proposer_id.toString() !== userObjId.toString()) {
+      throw new ForbiddenException('Only the host can change the meetup colour');
+    }
     await this.meetupModel.updateOne({ _id: meetup._id }, { $pull: { event_colors: { user_id: userObjId } } }).exec();
     if (color) {
       await this.meetupModel

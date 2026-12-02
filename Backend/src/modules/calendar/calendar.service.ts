@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { CalendarDay, CalendarDayDocument } from './schemas/calendar-day.schema';
 import { Meetup, MeetupDocument } from '../meetups/schemas/meetup.schema';
-import { chipColors } from '../meetups/chip-colors';
+import { hostColor } from '../meetups/chip-colors';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { Friendship, FriendshipDocument } from '../friendships/schemas/friendship.schema';
 import { MarkDayDto } from './dto/mark-day.dto';
@@ -87,12 +87,11 @@ export class CalendarService {
         .exec(),
     ]);
 
-    // Same chip colour rule as GET /meetups; raw event_colors never leave the server.
-    const vid = viewerId?.toString() ?? null;
+    // Same colour rule as GET /meetups (host's pick); raw event_colors never leave the server.
     const coloured = meetups.map((d) => {
-      const creatorId = String(d.populated('proposer_id') ?? d.proposer_id);
+      const hostId = String(d.populated('proposer_id') ?? d.proposer_id);
       const { event_colors, ...rest } = d.toObject();
-      return { ...rest, ...chipColors(event_colors, vid, creatorId) };
+      return { ...rest, my_color: hostColor(event_colors, hostId) };
     });
 
     return { user, days, meetups: coloured };
