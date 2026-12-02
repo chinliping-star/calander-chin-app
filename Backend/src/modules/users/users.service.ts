@@ -5,7 +5,7 @@ import { createClerkClient } from '@clerk/backend';
 import { User, UserDocument } from './schemas/user.schema';
 import { Friendship, FriendshipDocument } from '../friendships/schemas/friendship.schema';
 import { Meetup, MeetupDocument } from '../meetups/schemas/meetup.schema';
-import { chipColors } from '../meetups/chip-colors';
+import { hostColor } from '../meetups/chip-colors';
 import { Community, CommunityDocument } from '../communities/schemas/community.schema';
 import { CommunityMember, CommunityMemberDocument } from '../communities/schemas/community-member.schema';
 import { CommunityPost, CommunityPostDocument } from '../communities/schemas/community-post.schema';
@@ -273,8 +273,8 @@ export class UsersService {
         status: m.status,
         description: m.description ?? '',
         proposer_id: proposer?._id ?? null,
-        // Same chip colour rule as the calendar: viewer's own pick, else the creator's.
-        my_color: chipColors(m.event_colors, viewerId?.toString() ?? null, proposer?._id?.toString() ?? '').my_color,
+        // Same colour rule as the calendar: the host's pick.
+        my_color: hostColor(m.event_colors, proposer?._id?.toString() ?? ''),
         with: counterpart
           ? {
               username: counterpart.username,

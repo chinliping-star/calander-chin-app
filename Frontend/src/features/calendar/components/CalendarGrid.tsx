@@ -85,8 +85,7 @@ interface MeetupItem {
   invited: { name: string; avatar?: string; status: 'pending' | 'accepted' | 'declined' }[]; // everyone except the proposer (declined hidden)
   participantIds: string[];                             // extra invitee ids (excludes proposer, includes owner)
   color: string;                                        // proposer's theme colour
-  myColor?: string;                                     // colour shown: viewer's pick, else the creator's
-  ownColor?: string;                                    // colour the viewer picked
+  myColor?: string;                                     // colour picked by the host
 }
 
 interface MeetupDetailInfo {
@@ -184,7 +183,6 @@ function buildMeetupList(meetups: ApiMeetup[], timeFormat: '12h' | '24h'): Meetu
           .filter(id => id !== proposerId),
         color: themeColor(m.proposer_id?.theme),
         myColor: m.my_color ?? undefined,
-        ownColor: m.own_color ?? undefined,
       };
     })
     // Sort by date ascending so the list is chronological, not random
@@ -227,7 +225,7 @@ function EventColorPicker({ meetupId, current }: { meetupId: string; current?: s
     <div className="flex flex-col gap-1.5">
       <p className="text-xs font-semibold" style={{ color: 'var(--text-h)' }}>Event colour</p>
       <p className="text-[11px]" style={{ color: 'var(--text)' }}>
-        Friends see the colour the creator picks, unless they pick their own.
+        Everyone invited sees this colour.
       </p>
       <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Meetup colour">
         <button
@@ -525,8 +523,12 @@ function MeetupDetailModal({
           </div>
         )}
 
-        {/* Personal colour — how this meetup looks on my calendar */}
-        {!editing && meetup && <EventColorPicker meetupId={meetup.id} current={meetup.ownColor} />}
+        {/* Meetup colour: only the host picks it, everyone sees it */}
+        {!editing && meetup && (canEdit ? (
+          <EventColorPicker meetupId={meetup.id} current={meetup.myColor} />
+        ) : (
+          <p className="text-[11px]" style={{ color: 'var(--text)' }}>Colour is set by {meetup.arrangedBy}.</p>
+        ))}
 
         {/* Attendance — only for past, accepted meetups (view mode) */}
         {!editing && canMarkAttendance && meetup && (
