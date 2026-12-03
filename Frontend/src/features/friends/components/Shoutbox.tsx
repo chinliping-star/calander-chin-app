@@ -35,8 +35,8 @@ interface ShoutboxProps {
    */
   friendId?: string;
   /**
-   * When set, shows this user's wall (their shouts + their friends'), as on
-   * their profile. Posting still broadcasts, so it lands on this wall too.
+   * When set, shows this user's profile wall. Posting writes on this wall, so
+   * the owner and all the owner's friends see it.
    */
   wallOwnerId?: string;
   /** heading text override */
@@ -71,7 +71,7 @@ export function Shoutbox({ hideHeading = false, friendId, wallOwnerId, title }: 
 
   const postMutation = useMutation({
     mutationFn: (body: string) =>
-      friendId ? api.postPrivateShout(friendId, body) : api.postShout(body),
+      friendId ? api.postPrivateShout(friendId, body) : api.postShout(body, wallOwnerId),
     onSuccess: () => {
       setDraft('');
       qc.invalidateQueries({ queryKey });

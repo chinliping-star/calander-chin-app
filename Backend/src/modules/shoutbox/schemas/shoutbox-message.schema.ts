@@ -9,6 +9,10 @@ export class ShoutboxMessage {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
   author_id: Types.ObjectId;
 
+  /** Set when written on someone's profile wall: only they and their friends see it. */
+  @Prop({ type: Types.ObjectId, ref: 'User', index: true })
+  wall_owner_id?: Types.ObjectId;
+
   @Prop({ required: true, trim: true, maxlength: 150 })
   body: string;
 

@@ -12,7 +12,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "test": "node --test test/chip-colors.test.ts"
+    "test": "node --test test/chip-colors.test.ts test/wall-filter.test.ts"
   },
   "dependencies": {
     "@clerk/backend": "^3.7.0",

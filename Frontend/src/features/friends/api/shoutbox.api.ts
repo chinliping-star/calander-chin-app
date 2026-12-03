@@ -23,7 +23,9 @@ export function useShoutboxApi() {
     getFeed: () => api.get<ShoutMessage[]>('/shoutbox'),
     /** A user's wall as their profile shows it (owner + their friends) */
     getWall: (userId: string) => api.get<ShoutMessage[]>(`/shoutbox/wall/${userId}`),
-    postShout: (body: string) => api.post<ShoutMessage>('/shoutbox', { body }),
+    /** wallOwnerId: write on that user's profile wall (they + their friends see it) */
+    postShout: (body: string, wallOwnerId?: string) =>
+      api.post<ShoutMessage>('/shoutbox', { body, wall_owner_id: wallOwnerId }),
     deleteShout: (id: string) =>
       api.delete<{ deleted: boolean }>(`/shoutbox/message/${id}`),
 
