@@ -21,6 +21,7 @@ import {
 } from '../friendships/schemas/friendship.schema';
 import { PostShoutDto } from './dto/shoutbox.dto';
 import { effectivePremium } from '../../common/feature-flags';
+import { wallFilter } from './wall-filter';
 
 const FREE_LIMIT = 10;
 const PREMIUM_LIMIT = 15;
@@ -66,12 +67,12 @@ export class ShoutboxService {
    * Newest first up to the tier limit, returned oldest → newest for display.
    */
   async getFeed(viewerClerkId: string) {
-    return this.wallOf(await this.resolveUser(viewerClerkId));
+    return this.wallOf(await this.resolveUser(viewerClerkId), undefined, false);
   }
 
   /**
-   * A user's Message Wall as their profile shows it: the owner's shouts plus
-   * their friends' shouts. Only the owner and the owner's friends may read it.
+   * A user's Message Wall as their profile shows it: posts written on it plus
+   * the owner's and friends' broadcasts. Only the owner and friends may read it.
    */
   async getWall(viewerClerkId: string, ownerId: string) {
     if (!isValidObjectId(ownerId)) throw new BadRequestException('Invalid user id');
@@ -83,16 +84,16 @@ export class ShoutboxService {
     if (viewerId !== ownerId && !ownerFriends.some((id) => id.toString() === viewerId)) {
       throw new ForbiddenException('Only friends can see this wall');
     }
-    return this.wallOf(owner, ownerFriends);
+    return this.wallOf(owner, ownerFriends, true);
   }
 
-  private async wallOf(owner: UserDocument, friends?: Types.ObjectId[]) {
+  private async wallOf(owner: UserDocument, friends: Types.ObjectId[] | undefined, ownWallOnly: boolean) {
     const ownerId = owner._id as Types.ObjectId;
     const authors = [ownerId, ...(friends ?? (await this.friendIds(ownerId)))];
     const limit = effectivePremium(owner.is_premium) ? PREMIUM_LIMIT : FREE_LIMIT;
 
     const messages = await this.shoutModel
-      .find({ author_id: { $in: authors } })
+      .find(wallFilter(ownerId, authors, ownWallOnly))
       .sort({ created_at: -1 })
       .limit(limit)
       .populate('author_id', 'username display_name avatar_url _id')
@@ -103,8 +104,23 @@ export class ShoutboxService {
 
   async postShout(authorClerkId: string, dto: PostShoutDto) {
     const author = await this.resolveUser(authorClerkId);
+    const authorId = author._id as Types.ObjectId;
+    // Writing on a friend's wall: only friends may. Own wall = normal broadcast.
+    let wallOwner: Types.ObjectId | undefined;
+    if (dto.wall_owner_id && dto.wall_owner_id !== authorId.toString()) {
+      wallOwner = new Types.ObjectId(dto.wall_owner_id);
+      const friends = await this.friendshipModel.exists({
+        status: 'accepted',
+        $or: [
+          { requester_id: authorId, recipient_id: wallOwner },
+          { requester_id: wallOwner, recipient_id: authorId },
+        ],
+      }).exec();
+      if (!friends) throw new ForbiddenException('Only friends can write on this wall');
+    }
     const created = await this.shoutModel.create({
-      author_id: author._id,
+      author_id: authorId,
+      wall_owner_id: wallOwner,
       body: dto.body.trim(),
     });
     return created.populate('author_id', 'username display_name avatar_url _id');
