@@ -1,4 +1,5 @@
 import type { SceneEffect } from './effects.ts';
+import type { Dragon3D } from './dragon3d.ts';
 
 /**
  * Canvas scenes for the theme effects. The canvas is a transparent overlay
@@ -721,6 +722,8 @@ function thunderScene(o: Opts): Scene {
 // way. It never turns or rolls on screen (a flat painting cannot turn without
 // looking wrong). If the pointer comes close it speeds up and dashes off.
 // Occasionally breathes a soft golden puff.
+// A 3D dragon (dragon3d.ts) replaces the painting once it has loaded; the
+// painting stays as the fallback (loading, or no WebGL).
 
 interface Fire { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; }
 
@@ -750,6 +753,8 @@ function dragonScene(o: Opts): Scene {
   let trail: Path = [];
   let fire: Fire[] = [];
   const img = getDragonImg();
+  let d3: Dragon3D | null = null;
+  import('./dragon3d.ts').then((m) => m.getDragon3D()).then((d) => { d3 = d; }).catch(() => {});
   const fireGlow = glowSprite([[0, 'rgba(255,252,235,1)'], [0.3, 'rgba(245,215,140,0.75)'], [0.65, 'rgba(214,160,70,0.3)'], [1, 'rgba(180,120,40,0)']]);
 
   const bodyLen = () => DRAGON_LEN * scale;
@@ -882,7 +887,16 @@ function dragonScene(o: Opts): Scene {
         }
       }
 
-      drawDragon(t, ctx);
+      if (d3) {
+        d3.draw(ctx, {
+          w, h, dpr: ctx.getTransform().a, x, y, dir, t,
+          pitch: clamp(Math.atan2(-vy, Math.abs(vx)), -0.4, 0.4),
+          len: bodyLen(),
+          wave: o.reducedMotion ? 0.3 : 1,
+        });
+      } else {
+        drawDragon(t, ctx);
+      }
       drawFire(ctx, dt);
     },
   };
