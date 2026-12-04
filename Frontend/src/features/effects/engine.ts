@@ -712,35 +712,17 @@ function thunderScene(o: Opts): Scene {
   };
 }
 
-// ── Dragon: a painted jade-and-gold dragon flying over the page ──────────────
+// ── Dragon: a 3D jade dragon (dragon3d.ts) flying over the page ─────────────
 //
-// The art is one image (public/effects/dragon.webp, head on the right). It is
-// cut into thin vertical strips and each strip is laid along the flight path,
-// so the body ripples like a serpent instead of sliding as a flat picture.
 // It only ever crosses the screen: in from one side, straight across with a
 // gentle rise and fall, fully out the other side, a pause, then back the other
-// way. It never turns or rolls on screen (a flat painting cannot turn without
-// looking wrong). If the pointer comes close it speeds up and dashes off.
-// Occasionally breathes a soft golden puff.
-// A 3D dragon (dragon3d.ts) replaces the painting once it has loaded; the
-// painting stays as the fallback (loading, or no WebGL).
+// way. If the pointer comes close it speeds up and dashes off.
+// Occasionally breathes a soft golden puff. No WebGL: no dragon, just the puffs.
 
 interface Fire { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; }
 
-const DRAGON_SRC = '/effects/dragon.webp';
 const DRAGON_LEN = 520;   // on-screen body length in px at scale 1
-const DRAGON_STRIPS = 72; // more strips = smoother bends
 const TRAIL_MAX = 420;    // stored head positions (>= body length / 2px spacing)
-
-let dragonImg: HTMLImageElement | null = null;
-function getDragonImg(): HTMLImageElement {
-  if (!dragonImg) {
-    dragonImg = new Image();
-    dragonImg.decoding = 'async';
-    dragonImg.src = DRAGON_SRC;
-  }
-  return dragonImg;
-}
 
 function dragonScene(o: Opts): Scene {
   let w = 0, h = 0, scale = 1;
@@ -752,7 +734,6 @@ function dragonScene(o: Opts): Scene {
   let dash = 0; // > 0 while startled by the pointer
   let trail: Path = [];
   let fire: Fire[] = [];
-  const img = getDragonImg();
   let d3: Dragon3D | null = null;
   import('./dragon3d.ts').then((m) => m.getDragon3D()).then((d) => { d3 = d; }).catch(() => {});
   const fireGlow = glowSprite([[0, 'rgba(255,252,235,1)'], [0.3, 'rgba(245,215,140,0.75)'], [0.65, 'rgba(214,160,70,0.3)'], [1, 'rgba(180,120,40,0)']]);
@@ -790,36 +771,6 @@ function dragonScene(o: Opts): Scene {
     const [nx, ny] = trail[Math.min(1, trail.length - 1)];
     const a = trail.length > 1 ? Math.atan2(ny - ey, nx - ex) : Math.atan2(vy, vx) || 0;
     return [ex - Math.cos(a) * left, ey - Math.sin(a) * left, a];
-  }
-
-  function drawDragon(t: number, ctx: CanvasRenderingContext2D) {
-    if (!img.complete || !img.naturalWidth) return;
-    const iw = img.naturalWidth, ih = img.naturalHeight;
-    const L = bodyLen();
-    const H = L * (ih / iw);
-    const sw = iw / DRAGON_STRIPS;      // strip width in the image
-    const dw = L / DRAGON_STRIPS;       // strip length on screen
-    const ripple = o.reducedMotion ? 0 : 1;
-    ctx.save();
-    const base = ctx.getTransform(); // the DPR scale set by the host
-    ctx.shadowColor = 'rgba(40,60,50,0.18)';
-    ctx.shadowBlur = 12 * scale;
-    ctx.shadowOffsetY = 6 * scale;
-    // Head (right edge of the image) first, so the tail is drawn underneath.
-    for (let i = DRAGON_STRIPS - 1; i >= 0; i--) {
-      const back = L - (i + 0.5) * dw;  // distance from the head
-      const [px, py, a] = along(back);
-      // Small travelling wave on top of the path; the head stays steady.
-      const k = back / L;
-      const wave = ripple * Math.sin(t * 3 - k * 7) * 7 * scale * k;
-      ctx.setTransform(base);
-      ctx.translate(px - Math.sin(a) * wave, py + Math.cos(a) * wave);
-      ctx.rotate(a);
-      ctx.scale(1, dir); // flying left: mirror so it stays upright
-      // +0.8px overlap hides seams between strips on bends.
-      ctx.drawImage(img, i * sw, 0, sw + 1, ih, -dw / 2 - 0.4, -H / 2, dw + 0.8, H);
-    }
-    ctx.restore();
   }
 
   return {
@@ -895,9 +846,8 @@ function dragonScene(o: Opts): Scene {
           wave: o.reducedMotion ? 0.3 : 1,
         });
       } catch {
-        d3 = null; // 3D failed (e.g. lost WebGL context): keep flying as the painting
+        d3 = null; // 3D failed (e.g. lost WebGL context): stop drawing it
       }
-      if (!d3) drawDragon(t, ctx);
       drawFire(ctx, dt);
     },
   };
