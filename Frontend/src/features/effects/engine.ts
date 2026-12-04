@@ -1,5 +1,4 @@
 import type { SceneEffect } from './effects.ts';
-import type { Dragon3D } from './dragon3d.ts';
 
 /**
  * Canvas scenes for the theme effects. The canvas is a transparent overlay
@@ -712,123 +711,208 @@ function thunderScene(o: Opts): Scene {
   };
 }
 
-// ── Dragon: a painted jade-and-gold dragon flying over the page ──────────────
+// ── Dragon: a serpentine dragon flying over the page ──────────────────────────
 //
-// The art is one image (public/effects/dragon.webp, head on the right). It is
-// cut into thin vertical strips and each strip is laid along the flight path,
-// so the body ripples like a serpent instead of sliding as a flat picture.
-// It only ever crosses the screen: in from one side, straight across with a
-// gentle rise and fall, fully out the other side, a pause, then back the other
-// way. It never turns or rolls on screen (a flat painting cannot turn without
-// looking wrong). If the pointer comes close it speeds up and dashes off.
-// Occasionally breathes a soft golden puff.
-// A 3D dragon (dragon3d.ts) replaces the painting once it has loaded; the
-// painting stays as the fallback (loading, or no WebGL).
+// Roams between random waypoints, eyes on the mouse. If the pointer comes
+// close it flees off the nearest edge, waits, then sneaks back in from the
+// side farthest from the pointer. Occasionally breathes a puff of fire.
 
 interface Fire { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; }
 
-const DRAGON_SRC = '/effects/dragon.webp';
-const DRAGON_LEN = 520;   // on-screen body length in px at scale 1
-const DRAGON_STRIPS = 72; // more strips = smoother bends
-const TRAIL_MAX = 420;    // stored head positions (>= body length / 2px spacing)
-
-let dragonImg: HTMLImageElement | null = null;
-function getDragonImg(): HTMLImageElement {
-  if (!dragonImg) {
-    dragonImg = new Image();
-    dragonImg.decoding = 'async';
-    dragonImg.src = DRAGON_SRC;
-  }
-  return dragonImg;
-}
+const SEGMENTS = 36;
+const SEG_GAP = 7;
+const HEAD_SCALE = 1.45;
 
 function dragonScene(o: Opts): Scene {
   let w = 0, h = 0, scale = 1;
   let x = -200, y = 200, vx = 0, vy = 0;
-  let dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1; // 1 = flying right, -1 = left
-  let baseY = 200, phase = 0;
-  let mode: 'pass' | 'away' = 'away';
-  let awayFor = 0.6, breathIn = rand(4, 8), breathing = 0;
-  let dash = 0; // > 0 while startled by the pointer
+  let tx = 0, ty = 0;
+  let mode: 'roam' | 'flee' | 'away' = 'away';
+  let awayFor = 0.6, breathIn = rand(5, 9), breathing = 0;
   let trail: Path = [];
   let fire: Fire[] = [];
-  const img = getDragonImg();
-  let d3: Dragon3D | null = null;
-  import('./dragon3d.ts').then((m) => m.getDragon3D()).then((d) => { d3 = d; }).catch(() => {});
-  const fireGlow = glowSprite([[0, 'rgba(255,252,235,1)'], [0.3, 'rgba(245,215,140,0.75)'], [0.65, 'rgba(214,160,70,0.3)'], [1, 'rgba(180,120,40,0)']]);
+  let look = 0; // head turn towards the pointer, radians
+  let flap = 0;
+  const fireGlow = glowSprite([[0, 'rgba(255,250,200,1)'], [0.25, 'rgba(255,190,60,0.9)'], [0.6, 'rgba(240,80,20,0.45)'], [1, 'rgba(160,30,10,0)']]);
 
-  const bodyLen = () => DRAGON_LEN * scale;
-
-  /** Start a new crossing from just off one side, heading to the other. */
-  function enter() {
-    dir = dir === 1 ? -1 : 1;
-    const m = 90 * scale;
-    baseY = rand(topInset() + m, Math.max(topInset() + m + 1, h - m));
-    phase = rand(0, TAU);
-    x = dir === 1 ? -20 * scale : w + 20 * scale;
-    y = baseY;
-    vx = dir; vy = 0;
-    trail = [[x, y]];
-    dash = 0;
-    mode = 'pass';
+  const margin = () => 80 * scale;
+  function newWaypoint() {
+    tx = rand(margin(), w - margin());
+    ty = rand(margin() + topInset(), h - margin());
   }
 
-  /** Point `d` px back along the trail from the head, plus the path direction there. */
-  function along(d: number): [number, number, number] {
+  function enter() {
+    // Come back from the edge farthest from the pointer.
+    const p = o.pointer;
+    const px = p.active ? p.x : w / 2, py = p.active ? p.y : h / 2;
+    const edges = [
+      { x: -120, y: rand(h * 0.2, h * 0.8), d: px },
+      { x: w + 120, y: rand(h * 0.2, h * 0.8), d: w - px },
+      { x: rand(w * 0.2, w * 0.8), y: h + 120, d: h - py },
+    ];
+    const e = edges.reduce((a, b) => (b.d > a.d ? b : a));
+    x = e.x; y = e.y; vx = 0; vy = 0;
+    trail = Array.from({ length: SEGMENTS * 2 }, () => [x, y] as [number, number]);
+    newWaypoint();
+    mode = 'roam';
+  }
+
+  function fleeFrom(px: number, py: number) {
+    mode = 'flee';
+    const dx = x - px, dy = y - py;
+    const len = Math.hypot(dx, dy) || 1;
+    tx = x + (dx / len) * Math.max(w, h);
+    ty = y + (dy / len) * Math.max(w, h);
+    breathing = 0;
+    o.emit('dragon');
+  }
+
+  /** Point `d` px back along the trail from the head. */
+  function along(d: number): [number, number] {
     let left = d;
     for (let i = trail.length - 1; i > 0; i--) {
       const [ax, ay] = trail[i], [bx, by] = trail[i - 1];
       const seg = Math.hypot(ax - bx, ay - by);
-      if (seg >= left) {
-        const k = seg ? left / seg : 0;
-        return [ax + (bx - ax) * k, ay + (by - ay) * k, Math.atan2(ay - by, ax - bx)];
-      }
+      if (seg >= left) { const k = seg ? left / seg : 0; return [ax + (bx - ax) * k, ay + (by - ay) * k]; }
       left -= seg;
     }
-    // Trail shorter than the body (just entered): extend straight back from the tail end.
-    const [ex, ey] = trail[0];
-    const [nx, ny] = trail[Math.min(1, trail.length - 1)];
-    const a = trail.length > 1 ? Math.atan2(ny - ey, nx - ex) : Math.atan2(vy, vx) || 0;
-    return [ex - Math.cos(a) * left, ey - Math.sin(a) * left, a];
+    return trail[0];
   }
 
-  function drawDragon(t: number, ctx: CanvasRenderingContext2D) {
-    if (!img.complete || !img.naturalWidth) return;
-    const iw = img.naturalWidth, ih = img.naturalHeight;
-    const L = bodyLen();
-    const H = L * (ih / iw);
-    const sw = iw / DRAGON_STRIPS;      // strip width in the image
-    const dw = L / DRAGON_STRIPS;       // strip length on screen
-    const ripple = o.reducedMotion ? 0 : 1;
+  function drawWing(ctx: CanvasRenderingContext2D, side: 1 | -1, open: number) {
+    // Local frame: +x = towards head, +y = side. Bat-like membrane with ribs.
+    const span = 100 * open, sweep = -26;
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.quadraticCurveTo(14, side * span * 0.55, sweep + 6, side * span);
+    ctx.quadraticCurveTo(sweep - 4, side * span * 0.62, sweep - 14, side * span * 0.78);
+    ctx.quadraticCurveTo(sweep - 16, side * span * 0.42, sweep - 30, side * span * 0.5);
+    ctx.quadraticCurveTo(-24, side * span * 0.2, -22, 0);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, 0, 0, side * span);
+    g.addColorStop(0, 'rgba(13,148,136,0.9)');
+    g.addColorStop(1, 'rgba(94,234,212,0.55)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(17,94,89,0.9)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(8, 0); ctx.lineTo(sweep + 6, side * span);
+    ctx.moveTo(8, 0); ctx.lineTo(sweep - 14, side * span * 0.78);
+    ctx.moveTo(8, 0); ctx.lineTo(sweep - 30, side * span * 0.5);
+    ctx.stroke();
+  }
+
+  function drawHead(ctx: CanvasRenderingContext2D, hx: number, hy: number, angle: number, t: number) {
+    const facingLeft = Math.cos(angle) < 0;
     ctx.save();
-    const base = ctx.getTransform(); // the DPR scale set by the host
-    ctx.shadowColor = 'rgba(40,60,50,0.18)';
-    ctx.shadowBlur = 12 * scale;
-    ctx.shadowOffsetY = 6 * scale;
-    // Head (right edge of the image) first, so the tail is drawn underneath.
-    for (let i = DRAGON_STRIPS - 1; i >= 0; i--) {
-      const back = L - (i + 0.5) * dw;  // distance from the head
-      const [px, py, a] = along(back);
-      // Small travelling wave on top of the path; the head stays steady.
-      const k = back / L;
-      const wave = ripple * Math.sin(t * 3 - k * 7) * 7 * scale * k;
-      ctx.setTransform(base);
-      ctx.translate(px - Math.sin(a) * wave, py + Math.cos(a) * wave);
-      ctx.rotate(a);
-      ctx.scale(1, dir); // flying left: mirror so it stays upright
-      // +0.8px overlap hides seams between strips on bends.
-      ctx.drawImage(img, i * sw, 0, sw + 1, ih, -dw / 2 - 0.4, -H / 2, dw + 0.8, H);
+    ctx.translate(hx, hy);
+    ctx.rotate(angle + look);
+    const hs = scale * HEAD_SCALE;
+    ctx.scale(hs, facingLeft ? -hs : hs); // keep the eye on top whichever way it flies
+    const jaw = breathing > 0 ? 0.35 : 0.06;
+
+    // Whiskers trailing back
+    ctx.strokeStyle = 'rgba(251,191,36,0.9)';
+    ctx.lineWidth = 1.5;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(26, s * 3);
+      ctx.bezierCurveTo(10, s * 18 + Math.sin(t * 3) * 4, -20, s * 10 + Math.sin(t * 3 + 1) * 8, -46, s * 22 + Math.sin(t * 2.4 + s) * 8);
+      ctx.stroke();
     }
+    // Mane
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = i % 2 ? '#f97316' : '#dc2626';
+      ctx.beginPath();
+      const bx = -4 - i * 5;
+      ctx.moveTo(bx + 6, -9);
+      ctx.quadraticCurveTo(bx - 8, -22 - i * 2 + Math.sin(t * 4 + i) * 3, bx - 18, -14 + Math.sin(t * 4 + i) * 4);
+      ctx.quadraticCurveTo(bx - 6, -12, bx, -6);
+      ctx.fill();
+    }
+    // Horns
+    ctx.fillStyle = '#fde68a';
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1;
+    for (const [ox, len] of [[0, 30], [-6, 24]]) {
+      ctx.beginPath();
+      ctx.moveTo(ox + 4, -9);
+      ctx.quadraticCurveTo(ox - 10, -22, ox - len, -24);
+      ctx.quadraticCurveTo(ox - 8, -16, ox - 2, -6);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+    // Lower jaw
+    ctx.save();
+    ctx.rotate(jaw);
+    ctx.fillStyle = '#fcd34d';
+    ctx.beginPath();
+    ctx.moveTo(-8, 4);
+    ctx.quadraticCurveTo(14, 12, 30, 6);
+    ctx.lineTo(28, 2);
+    ctx.quadraticCurveTo(10, 4, -8, 0);
+    ctx.fill();
+    ctx.restore();
+    // Skull + snout
+    const g = ctx.createLinearGradient(0, -14, 0, 8);
+    g.addColorStop(0, '#0f766e');
+    g.addColorStop(1, '#14b8a6');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-14, -2);
+    ctx.bezierCurveTo(-14, -16, 4, -16, 10, -9);
+    ctx.quadraticCurveTo(22, -8, 32, -2);
+    ctx.quadraticCurveTo(36, 1, 31, 4);
+    ctx.quadraticCurveTo(14, 5, -10, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#134e4a';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // Teeth when the mouth opens
+    if (jaw > 0.1) {
+      ctx.fillStyle = '#fff';
+      for (let k = 0; k < 4; k++) {
+        ctx.beginPath(); ctx.moveTo(14 + k * 4, 4); ctx.lineTo(16 + k * 4, 8); ctx.lineTo(18 + k * 4, 4); ctx.fill();
+      }
+    }
+    // Nostril + brow
+    ctx.fillStyle = '#134e4a';
+    ctx.beginPath(); ctx.ellipse(29, -2, 1.8, 1.1, 0.3, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#134e4a';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-2, -12); ctx.quadraticCurveTo(5, -15, 12, -10); ctx.stroke();
+    // Eye — slit pupil looks at the pointer
+    const ex = 4, ey = -7;
+    const eg = ctx.createRadialGradient(ex, ey, 0, ex, ey, 5);
+    eg.addColorStop(0, '#fef9c3');
+    eg.addColorStop(1, '#f59e0b');
+    ctx.fillStyle = eg;
+    ctx.beginPath(); ctx.ellipse(ex, ey, 5, 3.6, 0, 0, TAU); ctx.fill();
+    let pdx = 0, pdy = 0;
+    if (o.pointer.active) {
+      const a = Math.atan2(o.pointer.y - hy, o.pointer.x - hx) - (angle + look);
+      pdx = Math.cos(a) * 2;
+      pdy = Math.sin(a) * 1.4 * (facingLeft ? -1 : 1);
+    }
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath(); ctx.ellipse(ex + pdx, ey + pdy, 1.1, 3, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath(); ctx.arc(ex + 1.6, ey - 1.4, 0.9, 0, TAU); ctx.fill();
     ctx.restore();
   }
 
   return {
     resize(nw, nh) {
       w = nw; h = nh;
-      scale = clamp(Math.min(w, h) / 900, 0.55, 1.05);
+      scale = clamp(Math.min(w, h) / 900, 0.6, 1.05);
+      if (mode !== 'away') newWaypoint();
     },
     step(ctx, dt, t) {
       const p = o.pointer;
+      const speed = (mode === 'flee' ? 520 : o.reducedMotion ? 70 : 150) * scale;
 
       if (mode === 'away') {
         awayFor -= dt;
@@ -836,21 +920,21 @@ function dragonScene(o: Opts): Scene {
         else return drawFire(ctx, dt);
       }
 
-      // Straight across, with a slow rise and fall; a dash when startled.
-      dash = Math.max(0, dash - dt);
-      const speed = (o.reducedMotion ? 70 : 125) * scale * (dash > 0 ? 3.2 : 1);
-      const px0 = x, py0 = y;
-      x += dir * speed * dt;
-      const bob = o.reducedMotion ? 0 : Math.sin(t * 0.7 + phase) * 38 * scale + Math.sin(t * 1.9 + phase) * 8 * scale;
-      y = baseY + bob;
-      vx = (x - px0) / (dt || 1); vy = (y - py0) / (dt || 1);
+      // Steering towards the target, with a serpentine side-to-side wiggle.
+      const dx = tx - x, dy = ty - y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const steer = mode === 'flee' ? 6 : 1.4;
+      vx += ((dx / dist) * speed - vx) * steer * dt;
+      vy += ((dy / dist) * speed - vy) * steer * dt;
+      const sp = Math.hypot(vx, vy) || 1;
+      const wig = o.reducedMotion ? 0 : Math.sin(t * 3.2) * 55 * scale;
+      x += (vx + (-vy / sp) * wig) * dt;
+      y += (vy + (vx / sp) * wig) * dt;
 
-      // Gone once the tail has fully left the screen; wait, then cross back.
-      const L = bodyLen();
-      if ((dir === 1 && x - L > w + 40) || (dir === -1 && x + L < -40)) {
+      if (mode === 'roam' && dist < 60 * scale) newWaypoint();
+      if (mode === 'flee' && (x < -250 || x > w + 250 || y < -250 || y > h + 250)) {
         mode = 'away';
-        awayFor = rand(3, 7);
-        breathing = 0;
+        awayFor = rand(1.4, 2.6);
         return drawFire(ctx, dt);
       }
 
@@ -858,49 +942,172 @@ function dragonScene(o: Opts): Scene {
       const last = trail[trail.length - 1];
       if (!last || Math.hypot(x - last[0], y - last[1]) > 2) {
         trail.push([x, y]);
-        if (trail.length > TRAIL_MAX) trail.shift();
+        if (trail.length > SEGMENTS * SEG_GAP) trail.shift();
       }
-      const heading = Math.atan2(vy, vx);
 
-      // Startled if the pointer gets close to the head or front half: dash on, same direction.
-      if (dash === 0 && p.active) {
-        const near = 150 * scale;
+      const heading = Math.atan2(vy, vx);
+      // Turn head a little towards the pointer — it's watching you.
+      let wantLook = 0;
+      if (p.active && mode === 'roam') {
+        const a = Math.atan2(p.y - y, p.x - x) - heading;
+        wantLook = clamp(Math.atan2(Math.sin(a), Math.cos(a)), -0.6, 0.6);
+      }
+      look += (wantLook - look) * Math.min(1, dt * 4);
+
+      // Flee if the pointer gets close to the head or front of the body.
+      if (mode === 'roam' && p.active) {
+        const near = 170 * scale;
         let hit = Math.hypot(p.x - x, p.y - y) < near;
-        for (let d = 40 * scale; !hit && d < L * 0.5; d += 40 * scale) {
-          const [bx, by] = along(d);
+        for (let i = 6; !hit && i < SEGMENTS * 0.5; i += 6) {
+          const [bx, by] = along(i * SEG_GAP * scale);
           hit = Math.hypot(p.x - bx, p.y - by) < near * 0.6;
         }
-        if (hit) { dash = 2.5; breathing = 0; o.emit('dragon'); }
+        if (hit) fleeFrom(p.x, p.y);
       }
 
-      // Golden breath now and then while calmly crossing.
-      if (dash === 0 && !o.reducedMotion) {
+      // Fire breath now and then while roaming.
+      if (mode === 'roam' && !o.reducedMotion) {
         breathIn -= dt;
-        if (breathIn <= 0) { breathing = 0.8; breathIn = rand(8, 14); }
+        if (breathIn <= 0) { breathing = 0.9; breathIn = rand(7, 13); }
       }
       if (breathing > 0) {
         breathing -= dt;
-        const mx = x + Math.cos(heading) * 8 * scale, my = y + Math.sin(heading) * 8 * scale;
+        const a = heading + look;
+        const mx = x + Math.cos(a) * 46 * scale, my = y + Math.sin(a) * 46 * scale;
         for (let k = 0; k < 3; k++) {
-          const s = rand(170, 240) * scale, sa = heading + rand(-0.12, 0.12);
+          const s = rand(200, 300) * scale, sa = a + rand(-0.15, 0.15);
           fire.push({ x: mx, y: my, vx: Math.cos(sa) * s + vx * 0.5, vy: Math.sin(sa) * s + vy * 0.5, life: 0, max: rand(0.4, 0.7), size: rand(7, 12) * scale });
         }
       }
 
-      try {
-        d3?.draw(ctx, {
-          w, h, dpr: ctx.getTransform().a, x, y, dir, t,
-          pitch: clamp(Math.atan2(-vy, Math.abs(vx)), -0.4, 0.4),
-          len: bodyLen(),
-          wave: o.reducedMotion ? 0.3 : 1,
-        });
-      } catch {
-        d3 = null; // 3D failed (e.g. lost WebGL context): keep flying as the painting
-      }
-      if (!d3) drawDragon(t, ctx);
+      flap += dt * (mode === 'flee' ? 14 : 6);
+      drawBody(ctx, t);
+      drawHead(ctx, x, y, heading, t);
       drawFire(ctx, dt);
     },
   };
+
+  function drawBody(ctx: CanvasRenderingContext2D, t: number) {
+    // Sample the spine, then build left/right edges for a tapered ribbon.
+    const spine: [number, number][] = [];
+    for (let i = 0; i < SEGMENTS; i++) spine.push(along((i + 1.5) * SEG_GAP * scale));
+    const radius = (i: number) => {
+      const k = i / SEGMENTS;
+      return scale * (2.5 + 13 * (1 - k) ** 0.9 + 5 * Math.exp(-((k - 0.14) ** 2) / 0.008));
+    };
+    const left: [number, number][] = [], right: [number, number][] = [], normals: [number, number][] = [];
+    for (let i = 0; i < spine.length; i++) {
+      const [ax, ay] = spine[Math.max(0, i - 1)], [bx, by] = spine[Math.min(spine.length - 1, i + 1)];
+      const tlen = Math.hypot(bx - ax, by - ay) || 1;
+      const nx = -(by - ay) / tlen, ny = (bx - ax) / tlen;
+      normals.push([nx, ny]);
+      const r = radius(i);
+      left.push([spine[i][0] + nx * r, spine[i][1] + ny * r]);
+      right.push([spine[i][0] - nx * r, spine[i][1] - ny * r]);
+    }
+
+    // Wings sit just behind the shoulders; the far wing is drawn first.
+    const wi = 5;
+    const [wx, wy] = spine[wi];
+    const wa = Math.atan2(spine[wi - 1][1] - spine[wi + 1][1], spine[wi - 1][0] - spine[wi + 1][0]);
+    const open = o.reducedMotion ? 0.8 : 0.45 + 0.55 * Math.abs(Math.sin(flap));
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(wa);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = 0.75;
+    drawWing(ctx, 1, open * 0.85);
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // Legs (front and back pair), clawed and paddling.
+    ctx.strokeStyle = '#115e59';
+    ctx.lineCap = 'round';
+    for (const li of [9, 26]) {
+      const [lx, ly] = spine[li], [nx, ny] = normals[li];
+      for (const s of [1, -1]) {
+        const swing = Math.sin(t * 5 + li + s) * 5 * scale;
+        const kx = lx + nx * s * radius(li) * 1.9 + ny * swing, ky = ly + ny * s * radius(li) * 1.9 - nx * swing;
+        ctx.lineWidth = 4.5 * scale;
+        ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(kx, ky); ctx.stroke();
+        ctx.lineWidth = 1.5 * scale;
+        ctx.strokeStyle = '#fde68a';
+        for (const c of [-0.5, 0, 0.5]) {
+          ctx.beginPath(); ctx.moveTo(kx, ky);
+          ctx.lineTo(kx + (nx * s + ny * c) * 5 * scale, ky + (ny * s - nx * c) * 5 * scale);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = '#115e59';
+      }
+    }
+
+    // Body ribbon with soft shadow
+    ctx.beginPath();
+    ctx.moveTo(left[0][0], left[0][1]);
+    for (const [px, py] of left) ctx.lineTo(px, py);
+    for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.closePath();
+    ctx.shadowColor = 'rgba(15,23,42,0.25)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = '#0d9488';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = '#134e4a';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Belly plates on the lower side, scales + dorsal spikes on the upper side.
+    for (let i = 1; i < spine.length - 2; i++) {
+      const [sx, sy] = spine[i], [nx, ny] = normals[i];
+      const r = radius(i);
+      const up = ny < 0 ? 1 : -1; // whichever normal points up the screen is the back
+      const bx = sx - nx * up * r * 0.55, by = sy - ny * up * r * 0.55;
+      ctx.fillStyle = i % 2 ? '#fcd34d' : '#fbbf24';
+      ctx.beginPath(); ctx.ellipse(bx, by, r * 0.55, r * 0.3, Math.atan2(ny, nx), 0, TAU); ctx.fill();
+      if (i % 2 === 0) {
+        ctx.fillStyle = 'rgba(19,78,74,0.35)';
+        ctx.beginPath(); ctx.arc(sx + nx * up * r * 0.25, sy + ny * up * r * 0.25, r * 0.38, 0, TAU); ctx.fill();
+      }
+      if (i % 3 === 0) {
+        const ex = sx + nx * up * r, ey = sy + ny * up * r;
+        const tipLen = (5 + r * 0.6) * (i < 8 ? 1.3 : 1);
+        const [tx2, ty2] = spine[i - 1];
+        ctx.fillStyle = i % 6 === 0 ? '#ef4444' : '#f97316';
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex + nx * up * tipLen + (tx2 - sx) * 0.6, ey + ny * up * tipLen + (ty2 - sy) * 0.6);
+        ctx.lineTo(sx + (tx2 - sx) * 1.2 + nx * up * r, sy + (ty2 - sy) * 1.2 + ny * up * r);
+        ctx.fill();
+      }
+    }
+
+    // Flame-like tail tuft
+    const [ex, ey] = spine[spine.length - 1], [px2, py2] = spine[spine.length - 4];
+    const ta = Math.atan2(ey - py2, ex - px2);
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(ta + Math.sin(t * 4) * 0.25);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(10, -14, 26, -6);
+    ctx.quadraticCurveTo(14, -2, 28, 6);
+    ctx.quadraticCurveTo(10, 12, 0, 0);
+    ctx.fill();
+    ctx.restore();
+
+    // Near wing on top of the body
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(wa);
+    ctx.scale(scale, scale);
+    drawWing(ctx, -1, open);
+    ctx.restore();
+  }
 
   function drawFire(ctx: CanvasRenderingContext2D, dt: number) {
     fire = fire.filter(f => {
@@ -909,7 +1116,7 @@ function dragonScene(o: Opts): Scene {
       f.x += f.vx * dt; f.y += f.vy * dt;
       const k = f.life / f.max;
       const s = f.size * (1 + k * 2.2);
-      ctx.globalAlpha = Math.max(0, 1 - k) * 0.9;
+      ctx.globalAlpha = (1 - k) * 0.9;
       ctx.drawImage(fireGlow, f.x - s / 2, f.y - s / 2, s, s);
       return k < 1;
     });
