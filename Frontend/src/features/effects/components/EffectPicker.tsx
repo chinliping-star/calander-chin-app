@@ -88,14 +88,6 @@ export function EffectPicker() {
           Rain, wind, birds, fireworks, thunder and dragon sounds. Saved on this device only.
           If your device is set to reduce motion, effects run calmer.
         </p>
-        {/* Required by the model's CC BY 4.0 licence */}
-        <p className="text-[11px]" style={{ color: 'var(--text)' }}>
-          Dragon 3D model:{' '}
-          <a className="underline focus-visible:outline-none focus-visible:ring-2 rounded" href="https://sketchfab.com/3d-models/chinese-dragon-a5ad5ec06f43461f95bb93e95fe7553b" target="_blank" rel="noopener noreferrer">"Chinese dragon"</a>
-          {' '}by MAXDESIGN-3D,{' '}
-          <a className="underline focus-visible:outline-none focus-visible:ring-2 rounded" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
-          , recoloured and animated.
-        </p>
       </div>
     </div>
   );
