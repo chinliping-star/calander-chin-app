@@ -7,6 +7,7 @@
 // the body swims through the air with a wave driven straight on the bones.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export const DRAGON_MODEL_SRC = '/effects/dragon.glb';
 
@@ -59,17 +60,36 @@ async function loadDragon3D(): Promise<Dragon3D | null> {
   const gltf = await new GLTFLoader().loadAsync(DRAGON_MODEL_SRC);
   const model = gltf.scene;
 
-  // Jade body with a gold sheen (the file's own colour is dark red).
+  // Body takes the site theme colour (set in draw); the scale pattern (emissive map) glows gold.
+  const skins: THREE.MeshPhysicalMaterial[] = [];
   model.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined;
     if (!m || !(o as THREE.Mesh).isMesh) return;
     if (m.name.includes('eye')) { m.emissive.set('#f5c542'); return; }
-    m.color.set('#1b7a58');
-    m.emissive.set('#2a1c02');
-    m.roughness = 0.45;
-    m.metalness = 0.25;
-    if ('sheen' in m) { m.sheen = 0.6; m.sheenColor.set('#f0c75e'); }
+    m.emissive.set('#d9a93a');
+    m.emissiveIntensity = 0.22;
+    m.roughness = 0.35;
+    m.metalness = 0.2;
+    skins.push(m);
   });
+  let themeHex = '', themeCheckAt = 0;
+  const hsl = { h: 0, s: 0, l: 0 };
+  /** Follow the theme's --color-primary; checked about once a second, since the theme can change while flying. */
+  function syncThemeColour(now: number) {
+    if (now < themeCheckAt) return;
+    themeCheckAt = now + 1000;
+    const hex = getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim();
+    const bg = new THREE.Color(getComputedStyle(document.body).backgroundColor || '#fff');
+    const key = hex + bg.getHexString();
+    if (!hex || key === themeHex) return;
+    themeHex = key;
+    const c = new THREE.Color(hex);
+    c.getHSL(hsl);
+    // Light page: deeper than the flat UI colour so the glossy body stands out. Dark page: keep it bright.
+    const darkPage = bg.getHSL({ h: 0, s: 0, l: 0 }).l < 0.3;
+    c.setHSL(hsl.h, Math.min(1, hsl.s * 1.1), hsl.l * (darkPage ? 0.9 : 0.55));
+    for (const m of skins) m.color.copy(c);
+  }
 
   // Node transforms in the file hold a walking pose; start from the straight bind pose.
   model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.pose(); });
@@ -105,9 +125,13 @@ async function loadDragon3D(): Promise<Dragon3D | null> {
   const modelLen = zHead - zTail;
 
   const scene = new THREE.Scene();
+  // Soft studio reflections, like the Sketchfab viewer; without them the glossy coat looks flat.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
   scene.add(root);
-  scene.add(new THREE.HemisphereLight('#fff6dc', '#2c4a3c', 2.2));
-  const sun = new THREE.DirectionalLight('#ffe7b0', 2.4); sun.position.set(0.4, 1, 1); scene.add(sun);
+  scene.add(new THREE.HemisphereLight('#fff6dc', '#2c4a3c', 0.8));
+  const sun = new THREE.DirectionalLight('#ffe7b0', 1.6); sun.position.set(0.4, 1, 1); scene.add(sun);
   const camera = new THREE.OrthographicCamera(0, 1, 0, -1, -1e5, 1e5);
 
   const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
@@ -147,6 +171,7 @@ async function loadDragon3D(): Promise<Dragon3D | null> {
         renderer.setSize(p.w, p.h, false);
         camera.right = p.w; camera.bottom = -p.h; camera.updateProjectionMatrix();
       }
+      syncThemeColour(performance.now());
       // Bend is worked out with the dragon at the origin (rest quaternions were taken there).
       root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1);
       root.updateMatrixWorld(true);

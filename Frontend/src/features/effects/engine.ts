@@ -887,16 +887,17 @@ function dragonScene(o: Opts): Scene {
         }
       }
 
-      if (d3) {
-        d3.draw(ctx, {
+      try {
+        d3?.draw(ctx, {
           w, h, dpr: ctx.getTransform().a, x, y, dir, t,
           pitch: clamp(Math.atan2(-vy, Math.abs(vx)), -0.4, 0.4),
           len: bodyLen(),
           wave: o.reducedMotion ? 0.3 : 1,
         });
-      } else {
-        drawDragon(t, ctx);
+      } catch {
+        d3 = null; // 3D failed (e.g. lost WebGL context): keep flying as the painting
       }
+      if (!d3) drawDragon(t, ctx);
       drawFire(ctx, dt);
     },
   };
