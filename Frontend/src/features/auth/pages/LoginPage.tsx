@@ -44,6 +44,9 @@ export function LoginPage() {
   const [error, setError]       = useState('');
   const [loading, setLoading]   = useState(false);
   const [showPw, setShowPw]     = useState(false);
+  // New-device check: Clerk wants a second factor before it creates a session
+  const [factor, setFactor] = useState<'email_code' | 'totp' | null>(null);
+  const [code, setCode]     = useState('');
 
   // Forgot-password flow
   const [mode, setMode]   = useState<'signin' | 'forgot'>('signin');
@@ -106,7 +109,22 @@ export function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      const result = await signIn.create({ identifier: email, password });
+      const result = factor
+        ? await signIn.attemptSecondFactor({ strategy: factor, code: code.trim() })
+        : await signIn.create({ identifier: email, password });
+      if (result.status === 'needs_second_factor' && !factor) {
+        // Clerk only emails the code after prepareSecondFactor — without this call nothing is sent
+        const emailFactor = result.supportedSecondFactors?.find(f => f.strategy === 'email_code');
+        if (emailFactor) {
+          await signIn.prepareSecondFactor({ strategy: 'email_code', emailAddressId: emailFactor.emailAddressId });
+          setFactor('email_code');
+          return;
+        }
+        if (result.supportedSecondFactors?.some(f => f.strategy === 'totp')) {
+          setFactor('totp');
+          return;
+        }
+      }
       if (result.status === 'complete') {
         // Activate the new Clerk session before navigating, otherwise the
         // route guard still sees a signed-out user and bounces back here
@@ -349,6 +367,28 @@ export function LoginPage() {
             </button>
           </div>
 
+          {factor && (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-xs font-medium text-center rounded-xl py-2 px-3"
+                style={{ backgroundColor: 'var(--accent-bg)', color: 'var(--color-primary-text)' }}>
+                {factor === 'email_code'
+                  ? `New device — we emailed a code to ${email}. Check spam too.`
+                  : 'New device — enter the code from your authenticator app.'}
+              </p>
+              <label htmlFor="login-field-6" className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text)' }}>
+                Verification code
+              </label>
+              <input
+                id="login-field-6"
+                type="text" inputMode="numeric" autoComplete="one-time-code" required autoFocus
+                value={code} onChange={e => setCode(e.target.value)}
+                placeholder="123456"
+                className="w-full rounded-xl px-4 py-2.5 text-sm outline-none focus:ring-2"
+                style={{ border: '1.5px solid var(--border)', backgroundColor: 'var(--color-neutral)', color: 'var(--text-h)' }}
+              />
+            </div>
+          )}
+
           {error && (
             <p className="text-xs font-medium text-center rounded-xl py-2 px-3"
                style={{ backgroundColor: '#fff0f0', color: '#e53e3e' }}>
@@ -362,7 +402,7 @@ export function LoginPage() {
             className="w-full rounded-2xl py-3 text-sm font-bold text-white transition-all hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 disabled:opacity-60"
             style={{ backgroundColor: 'var(--color-primary-strong)' }}
           >
-            {loading ? 'Signing in…' : 'Sign in 🌸'}
+            {loading ? 'Signing in…' : factor ? 'Verify & sign in 🌸' : 'Sign in 🌸'}
           </button>
         </form>
 
